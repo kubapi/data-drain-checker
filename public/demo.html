@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Data Drain Checker</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; }
+    body { max-width: 720px; margin: 40px auto; padding: 0 16px; color: #1a1a2e; }
+    h1 { font-size: 1.4rem; }
+    .row { display: flex; gap: 8px; margin: 16px 0; }
+    input { flex: 1; padding: 10px 12px; font-size: 1rem; border: 1px solid #ccc; border-radius: 8px; }
+    button { padding: 10px 18px; font-size: 1rem; border: 0; border-radius: 8px; background: #2d3a8c; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    .overall { font-size: 1.1rem; font-weight: 600; margin: 18px 0 6px; }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .85rem; color: #fff; }
+    .Low, .Detected, .Found { background: #1b8a5a; }
+    .Moderate, .Possible { background: #c98a00; }
+    .High { background: #c0392b; }
+    .card { border: 1px solid #e2e2ea; border-radius: 10px; padding: 14px 16px; margin: 10px 0; }
+    .card h3 { margin: 0 0 4px; font-size: 1rem; }
+    .card p { margin: 6px 0 0; color: #444; font-size: .92rem; }
+    .err { color: #c0392b; }
+  </style>
+</head>
+<body>
+  <h1>Data Drain Checker</h1>
+  <p>Enter a site URL to assess how exposed its content is to scraping and discovery.</p>
+  <div class="row">
+    <input id="url" placeholder="https://examplefactcheck.org" value="https://fullfact.org" />
+    <button id="go">Check</button>
+  </div>
+  <div class="row">
+    <input id="token" type="password" placeholder="API key (only if the endpoint requires Bearer auth)" />
+  </div>
+  <div id="out"></div>
+
+  <script>
+    // Same-origin: this page is served by the backend, so /check is relative.
+    const ENDPOINT = "/check";
+    const $ = (id) => document.getElementById(id);
+
+    function row(title, status, explanation) {
+      const safe = String(status).split(" ")[0];
+      return `<div class="card">
+        <h3>${title} <span class="badge ${safe}">${status}</span></h3>
+        <p>${explanation || ""}</p>
+      </div>`;
+    }
+
+    async function run() {
+      const url = $("url").value.trim();
+      if (!url) return;
+      $("go").disabled = true;
+      $("out").innerHTML = "<p>Scanning…</p>";
+      try {
+        const headers = { "Content-Type": "application/json" };
+        const token = $("token").value.trim();
+        if (token) headers["Authorization"] = "Bearer " + token;
+        const res = await fetch(ENDPOINT, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ url }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "Request failed");
+        $("out").innerHTML =
+          `<div class="overall">Overall exposure:
+             <span class="badge ${d.overall_assessment}">${d.overall_assessment}</span></div>
+           <p style="color:#666">Checked: ${d.checked_url}</p>` +
+          row("RSS / Atom feeds", d.rss_status, d.rss_explanation) +
+          row("ClaimReview markup", d.claimreview_status, d.claimreview_explanation) +
+          row("robots.txt", d.robots_status, d.robots_explanation) +
+          row("Cloudflare / CDN", d.cloudflare_status, d.cloudflare_explanation);
+      } catch (e) {
+        $("out").innerHTML = `<p class="err">${e.message}</p>`;
+      } finally {
+        $("go").disabled = false;
+      }
+    }
+
+    $("go").addEventListener("click", run);
+    $("url").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+  </script>
+</body>
+</html>
